@@ -9,7 +9,7 @@ remove any older DKMS override of sbs so the kernel driver can load.
 
 ## MD82 development
 
-Work on this fork lives on `md82/develop`. The `linux7-stock-sbs` branch
+Work on this fork lives on `develop`. The `linux7-stock-sbs` branch
 tracks [upstream PR #23](https://github.com/c---/applesmc-next/pull/23).
 
 Run `bash tests/check-kernels.sh` with the kernel headers, build tools and
@@ -20,7 +20,7 @@ Each build runs in a temporary directory and checks the module set, DKMS
 paths and kernel version. It does not install or load modules.
 
 [GitHub Actions](https://github.com/MD82/applesmc-next/actions/workflows/compatibility.yml?query=branch%3Amd82%2Fdevelop)
-checks pushes and pull requests targeting `md82/develop` or `main`. It builds
+checks pushes and pull requests targeting `develop` or `main`. It builds
 against the current Arch Linux and LTS headers and tests the plugin against
 TLP 1.10.2 and 1.11.0 with simulated batteries. Hardware testing is separate.
 

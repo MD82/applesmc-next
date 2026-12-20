@@ -2,9 +2,9 @@ name: Kernel and TLP compatibility
 
 on:
   push:
-    branches: [main, md82/develop]
+    branches: [main, develop]
   pull_request:
-    branches: [main, md82/develop]
+    branches: [main, develop]
 
 permissions:
   contents: read
