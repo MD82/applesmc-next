@@ -1,6 +1,6 @@
 # Local snapshot prepared by build.sh
 pkgname=applesmc-next-dkms
-pkgver=0.1.7.md82.2
+pkgver=0.1.8
 pkgrel=1
 pkgdesc='Intel MacBook charge thresholds and TLP plugin (MD82 fork)'
 arch=('any')

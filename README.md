@@ -9,6 +9,11 @@ remove any older DKMS override of sbs so the kernel driver can load.
 
 ## MD82 development
 
+Starting with [v0.1.8](https://github.com/MD82/applesmc-next/releases/tag/v0.1.8),
+MD82 releases use independent `vMAJOR.MINOR.PATCH` tags on `stable`.
+Upstream may use the same version numbers. Check the repository URL when
+choosing a release. See the [Arch package instructions](packaging/arch/README.md).
+
 Work on this fork lives on `develop`. The `linux7-stock-sbs` branch
 tracks [upstream PR #23](https://github.com/c---/applesmc-next/pull/23).
 
