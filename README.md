@@ -91,7 +91,8 @@ Avoid treating these as absolute temperatures or taking their absolute value.
 The driver returns `ENODATA` for the exact sp78 status words `0x8000`,
 `0x8100`, `0x8200`, `0x8300` and `0x8400` described in the
 [SMC key reference](https://gist.github.com/perfaram/98c4aa99b614ec7728711b1d26485fd0).
-The channel labels and indices remain available. On this machine both
+The channel labels and indices remain available. With lm-sensors, `sensors -u`
+can print `Can't read` for these unavailable inputs. On this machine both
 `TH0C` and `TH0c` reported `0x8100` (skipped).
 The optional `fanN_safe` file is exposed only for fans with an SMC safe-speed key.
 
