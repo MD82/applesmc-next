@@ -1228,18 +1228,17 @@ static ssize_t applesmc_percent_show(const char *key, struct device *dev,
 static ssize_t applesmc_percent_store(const char *key, struct device *dev,
 	struct device_attribute *attr, const char *sysfsbuf, size_t count)
 {
-        u8 buf[1];
-	unsigned long val;
-        int ret;
+	u8 val;
+	int ret;
 
-	/* Set a lower limit of 10%; unnecessary? */
-	if (kstrtoul(sysfsbuf, 10, &val) < 0 || val < 10 || val > 100)
+	ret = kstrtou8(sysfsbuf, 10, &val);
+	if (ret)
+		return ret;
+	if (val < 10 || val > 100)
 		return -EINVAL;
 
-	buf[0] = (u8)val;
-
 	mutex_lock(&smcreg.mutex);
-	ret = write_smc(APPLESMC_WRITE_CMD, key, buf, sizeof(buf));
+	ret = write_smc(APPLESMC_WRITE_CMD, key, &val, sizeof(val));
 	mutex_unlock(&smcreg.mutex);
 
 	if (ret)
@@ -1251,8 +1250,7 @@ static ssize_t applesmc_percent_store(const char *key, struct device *dev,
 static ssize_t charge_control_start_threshold_show(struct device *dev,
 				struct device_attribute *attr, char *sysfsbuf)
 {
-	/* return applesmc_percent_show(CHARGE_START_KEY,
-					dev, attr, sysfsbuf); */
+	/* No start threshold is implemented. Report it as disabled. */
 	return sysfs_emit(sysfsbuf, "0\n");
 }
 
@@ -1287,7 +1285,6 @@ static DEVICE_ATTR_RO(charge_control_start_threshold);
 static DEVICE_ATTR_RW(charge_control_end_threshold);
 static DEVICE_ATTR_RW(charge_control_full_threshold);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 static struct attribute *threshold_attrs[] = {
 	&dev_attr_charge_control_start_threshold.attr,
 	&dev_attr_charge_control_end_threshold.attr,
@@ -1299,6 +1296,7 @@ static const struct attribute_group threshold_group = {
 	.attrs = threshold_attrs,
 };
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 /* Class callbacks are serialized. Only remove files we created. */
 static struct device *threshold_dev;
 
@@ -1383,36 +1381,37 @@ static void applesmc_battery_exit(void)
 		class_interface_unregister(&battery_interface);
 }
 #else
+/* SBS serializes callbacks under hook_mutex. On a registration failure
+ * it calls remove even for batteries whose attributes were never added.
+ */
+struct threshold_binding {
+	struct list_head node;
+	struct device *dev;
+};
+
+static LIST_HEAD(threshold_bindings);
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,2,0)
 static int applesmc_battery_add(struct power_supply *battery, struct acpi_battery_hook* hook)
 #else
 static int applesmc_battery_add(struct power_supply *battery)
 #endif
 {
-	pr_debug("Battery added: %s\n", battery->desc->name);
+	struct threshold_binding *binding;
+	int ret;
 
-	if (device_create_file(&battery->dev,
-	    &dev_attr_charge_control_start_threshold))
-		goto out;
-
-	if (device_create_file(&battery->dev,
-	    &dev_attr_charge_control_end_threshold))
-		goto out_start;
-
-	if (device_create_file(&battery->dev,
-	    &dev_attr_charge_control_full_threshold))
-		goto out_end;
-
+	binding = kmalloc(sizeof(*binding), GFP_KERNEL);
+	if (!binding)
+		return -ENOMEM;
+	ret = sysfs_create_group(&battery->dev.kobj, &threshold_group);
+	if (ret) {
+		dev_warn(&battery->dev, "cannot add SMC charge thresholds (%d)\n", ret);
+		kfree(binding);
+		return ret;
+	}
+	binding->dev = &battery->dev;
+	list_add(&binding->node, &threshold_bindings);
 	return 0;
-
-out_end:
-	device_remove_file(&battery->dev,
-			&dev_attr_charge_control_end_threshold);
-out_start:
-	device_remove_file(&battery->dev,
-			&dev_attr_charge_control_start_threshold);
-out:
-	return -ENODEV;
 }
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,2,0)
@@ -1421,14 +1420,16 @@ static int applesmc_battery_remove(struct power_supply *battery, struct acpi_bat
 static int applesmc_battery_remove(struct power_supply *battery)
 #endif
 {
-	pr_debug("Battery removed: %s\n", battery->desc->name);
+	struct threshold_binding *binding;
 
-	device_remove_file(&battery->dev,
-			&dev_attr_charge_control_full_threshold);
-	device_remove_file(&battery->dev,
-			&dev_attr_charge_control_end_threshold);
-	device_remove_file(&battery->dev,
-			&dev_attr_charge_control_start_threshold);
+	list_for_each_entry(binding, &threshold_bindings, node) {
+		if (binding->dev != &battery->dev)
+			continue;
+		sysfs_remove_group(&battery->dev.kobj, &threshold_group);
+		list_del(&binding->node);
+		kfree(binding);
+		break;
+	}
 	return 0;
 }
 

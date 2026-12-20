@@ -30,7 +30,8 @@ Otherwise the interface can be accessed directly via sysfs:
 /sys/class/power_supply/BAT0/charge_control_start_threshold
 ```
 
-Note `charge_control_start_threshold` is not currently implemented.
+The stop and LED thresholds accept integers from 10 through 100 percent.
+The start threshold is read-only and reports 0 (disabled).
 
 Example:
 ```
