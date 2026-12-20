@@ -21,9 +21,21 @@ paths and kernel version. It does not install or load modules.
 
 ## Charge controls
 
-This includes a [TLP](https://linrunner.de/en/tlp/tlp.html) script for use with
-that system. The file should be placed at `/usr/share/tlp/bat.d/45-apple`.
-Otherwise the interface can be accessed directly via sysfs:
+The `45-apple` plugin adapts [Jared Chu's stop-only plugin](https://github.com/c---/applesmc-next/pull/19)
+for TLP 1.10 and 1.11. Use one copy at `/usr/share/tlp/bat.d/45-apple`.
+If your package manages this path, update the package instead of overwriting it.
+Do not install `62-applesmc-next` alongside it.
+
+Set `STOP_CHARGE_THRESH_BAT0=80` in your TLP configuration for an 80% limit.
+The plugin ignores start thresholds and displays the optional LED threshold
+without changing it. A missing stop attribute lets other plugins handle the
+battery. A read failure on an existing attribute prevents a write.
+
+Run `sh tests/check-apple.sh` and `sh tests/check-thresholds.sh` for offline
+checks. Run `sh tests/check-tlp.sh` against installed TLP or pass the path to
+a TLP source tree. These checks use simulated batteries.
+
+The interface can also be accessed directly via sysfs:
 ```
 /sys/class/power_supply/BAT0/charge_control_end_threshold
 /sys/class/power_supply/BAT0/charge_control_full_threshold
