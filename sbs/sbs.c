@@ -25,6 +25,7 @@
 #include <linux/power_supply.h>
 #include <linux/platform_data/x86/apple.h>
 #include <acpi/battery.h>
+#include "acpi/sbs.h"
 
 #include "sbshc.h"
 
