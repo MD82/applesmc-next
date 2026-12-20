@@ -1,5 +1,5 @@
 # Local snapshot prepared by build.sh
-pkgname=applesmc-next-md82-dkms
+pkgname=applesmc-next-dkms
 pkgver=0.1.7.md82.1
 pkgrel=1
 pkgdesc='Intel MacBook charge thresholds and TLP plugin (MD82 fork)'
@@ -8,9 +8,9 @@ url='https://github.com/MD82/applesmc-next'
 license=('GPL-2.0-only' 'GPL-2.0-or-later')
 depends=('dkms')
 optdepends=('tlp>=1.10.2: battery care plugin')
-provides=('APPLESMC-MODULE' "applesmc-next-dkms=$pkgver")
-conflicts=('applesmc-next-dkms' 'applesmc-next-dkms-git' 'APPLESMC-MODULE')
-source=("applesmc-next-md82-$pkgver.tar.gz")
+provides=('APPLESMC-MODULE')
+conflicts=('applesmc-next-md82-dkms' 'applesmc-next-dkms-git' 'APPLESMC-MODULE')
+source=("applesmc-next-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 package() {

@@ -5,7 +5,7 @@ out="$PWD/packaging/arch/out"
 mkdir -p "$out"
 recipe=packaging/arch/PKGBUILD
 version=$(sed -n 's/^pkgver=//p' "$recipe")
-name="applesmc-next-md82-$version"
+name="applesmc-next-$version"
 git archive --prefix="$name/" --format=tar.gz -o "$out/$name.tar.gz" HEAD -- \
     Makefile dkms.conf applesmc sbs 45-apple LICENSE
 hash=$(sha256sum "$out/$name.tar.gz")
