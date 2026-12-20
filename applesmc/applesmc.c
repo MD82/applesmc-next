@@ -832,41 +832,49 @@ static ssize_t applesmc_show_sensor_label(struct device *dev,
 	return sysfs_emit(sysfsbuf, "%s\n", key);
 }
 
-/* Displays degree Celsius * 1000 */
-static ssize_t applesmc_show_temperature(struct device *dev,
-			struct device_attribute *devattr, char *sysfsbuf)
+static int applesmc_read_temp(int channel, long *temp)
 {
-	const char *key = smcreg.index[to_index(devattr)];
-	int ret;
 	s16 value;
-	int temp;
+	int ret = applesmc_read_s16(smcreg.index[channel], &value);
 
-	ret = applesmc_read_s16(key, &value);
+	if (!ret)
+		*temp = 250 * (value >> 6);
+	return ret;
+}
+
+static ssize_t applesmc_show_temperature(struct device *dev,
+			struct device_attribute *attr, char *sysfsbuf)
+{
+	long temp;
+	int ret = applesmc_read_temp(to_index(attr), &temp);
+
 	if (ret)
 		return ret;
+	return sysfs_emit(sysfsbuf, "%ld\n", temp);
+}
 
-	temp = 250 * (value >> 6);
+static int applesmc_read_fan(int channel, int option, long *speed)
+{
+	char newkey[5];
+	u8 buffer[2];
+	int ret;
 
-	return sysfs_emit(sysfsbuf, "%d\n", temp);
+	scnprintf(newkey, sizeof(newkey), fan_speed_fmt[option], channel);
+	ret = applesmc_read_key(newkey, buffer, 2);
+	if (!ret)
+		*speed = (buffer[0] << 8 | buffer[1]) >> 2;
+	return ret;
 }
 
 static ssize_t applesmc_show_fan_speed(struct device *dev,
 				struct device_attribute *attr, char *sysfsbuf)
 {
-	int ret;
-	unsigned int speed = 0;
-	char newkey[5];
-	u8 buffer[2];
+	long speed;
+	int ret = applesmc_read_fan(to_index(attr), to_option(attr), &speed);
 
-	scnprintf(newkey, sizeof(newkey), fan_speed_fmt[to_option(attr)],
-		  to_index(attr));
-
-	ret = applesmc_read_key(newkey, buffer, 2);
 	if (ret)
 		return ret;
-
-	speed = ((buffer[0] << 8 | buffer[1]) >> 2);
-	return sysfs_emit(sysfsbuf, "%u\n", speed);
+	return sysfs_emit(sysfsbuf, "%ld\n", speed);
 }
 
 static ssize_t applesmc_store_fan_speed(struct device *dev,
@@ -1147,6 +1155,100 @@ static struct applesmc_node_group temp_group[] = {
 	{ "temp%d_input", applesmc_show_temperature },
 	{ }
 };
+
+/* Keep the platform ABI and share its labels and fan controls with hwmon. */
+static int applesmc_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
+			       u32 attr, int channel, long *val)
+{
+	if (type == hwmon_temp && attr == hwmon_temp_input)
+		return applesmc_read_temp(channel, val);
+	if (type == hwmon_fan && attr == hwmon_fan_input)
+		return applesmc_read_fan(channel, 0, val);
+	return -EOPNOTSUPP;
+}
+
+static int applesmc_hwmon_label(struct device *dev, enum hwmon_sensor_types type,
+				u32 attr, int channel, const char **label)
+{
+	if (type != hwmon_temp || attr != hwmon_temp_label)
+		return -EOPNOTSUPP;
+	*label = smcreg.index[channel];
+	return 0;
+}
+
+static umode_t applesmc_hwmon_visible(const void *data,
+				     enum hwmon_sensor_types type,
+				     u32 attr, int channel)
+{
+	return 0444;
+}
+
+static const struct hwmon_ops applesmc_hwmon_ops = {
+	.is_visible = applesmc_hwmon_visible,
+	.read = applesmc_hwmon_read,
+	.read_string = applesmc_hwmon_label,
+};
+
+static struct hwmon_channel_info temp_channels = { .type = hwmon_temp };
+static struct hwmon_channel_info fan_channels = { .type = hwmon_fan };
+static const struct hwmon_channel_info *applesmc_channels[] = {
+	&temp_channels, &fan_channels, NULL
+};
+static const struct hwmon_chip_info applesmc_chip = {
+	.ops = &applesmc_hwmon_ops,
+	.info = applesmc_channels,
+};
+static struct attribute_group applesmc_extra;
+static const struct attribute_group *applesmc_groups[] = {
+	&applesmc_extra, NULL
+};
+
+static int applesmc_register_hwmon(void)
+{
+	struct applesmc_node_group *grp;
+	unsigned int i, n = 0;
+	u32 *config;
+
+	if (!smcreg.index_count && !smcreg.fan_count)
+		return 0;
+
+	/* Both channel lists require a terminating zero. */
+	config = kcalloc(smcreg.index_count + smcreg.fan_count + 2,
+			 sizeof(*config), GFP_KERNEL);
+	if (!config)
+		return -ENOMEM;
+	temp_channels.config = config;
+	for (i = 0; i < smcreg.index_count; i++)
+		*config++ = HWMON_T_INPUT | HWMON_T_LABEL;
+	fan_channels.config = config + 1;
+	config++;
+	for (i = 0; i < smcreg.fan_count; i++)
+		*config++ = HWMON_F_INPUT;
+
+	/* The core creates fan inputs. Keep the existing fan labels and controls. */
+	applesmc_extra.attrs = kcalloc(ARRAY_SIZE(fan_group) * smcreg.fan_count + 1,
+			sizeof(*applesmc_extra.attrs), GFP_KERNEL);
+	if (!applesmc_extra.attrs) {
+		kfree(temp_channels.config);
+		return -ENOMEM;
+	}
+	for (grp = fan_group; grp->format; grp++) {
+		if (!strcmp(grp->format, "fan%d_input"))
+			continue;
+		for (i = 0; i < smcreg.fan_count; i++)
+			applesmc_extra.attrs[n++] = &grp->nodes[i].sda.dev_attr.attr;
+	}
+
+	hwmon_dev = hwmon_device_register_with_info(&pdev->dev, "applesmc",
+						   NULL, &applesmc_chip,
+						   applesmc_groups);
+	if (IS_ERR(hwmon_dev)) {
+		kfree(applesmc_extra.attrs);
+		kfree(temp_channels.config);
+		return PTR_ERR(hwmon_dev);
+	}
+	return 0;
+}
 
 /* Module stuff */
 
@@ -1641,12 +1743,9 @@ static int __init applesmc_init(void)
 	if (ret)
 		goto out_light_sysfs;
 
-	/* FIXME: Deprecated hwmon interface */
-	hwmon_dev = hwmon_device_register(&pdev->dev);
-	if (IS_ERR(hwmon_dev)) {
-		ret = PTR_ERR(hwmon_dev);
+	ret = applesmc_register_hwmon();
+	if (ret)
 		goto out_light_ledclass;
-	}
 
 	applesmc_battery_init();
 
@@ -1680,7 +1779,10 @@ out:
 static void __exit applesmc_exit(void)
 {
 	applesmc_battery_exit();
-	hwmon_device_unregister(hwmon_dev);
+	if (hwmon_dev)
+		hwmon_device_unregister(hwmon_dev);
+	kfree(applesmc_extra.attrs);
+	kfree(temp_channels.config);
 	applesmc_release_key_backlight();
 	applesmc_release_light_sensor();
 	applesmc_release_accelerometer();

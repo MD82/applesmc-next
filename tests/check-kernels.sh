@@ -24,7 +24,12 @@ for kernelver in "$@"; do
         cp --parents Makefile dkms.conf applesmc/{Makefile,applesmc.c} \
             sbs/{Makefile,sbs.c,sbshc.h,acpi/sbs.h} "$build"
         cd "$build"
+        unset CLEAN
         source ./dkms.conf
+        if [[ -v CLEAN ]]; then
+            echo "Deprecated DKMS CLEAN directive" >&2
+            exit 1
+        fi
         expected=(applesmc)
         case "$kernelver" in
             4.*|5.*|6.*) expected+=(sbs) ;;
@@ -34,6 +39,12 @@ for kernelver in "$@"; do
             exit 1
         fi
         make -s KVER="$kernelver"
+        symbols=$(nm -u applesmc/applesmc.ko)
+        if ! grep -qw hwmon_device_register_with_info <<<"$symbols" ||
+            grep -qw hwmon_device_register <<<"$symbols"; then
+            echo "$kernelver: unexpected hwmon registration API" >&2
+            exit 1
+        fi
         shopt -s nullglob
         modules=(*/*.ko)
         if (( ${#modules[@]} != ${#expected[@]} )); then

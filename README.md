@@ -13,7 +13,7 @@ Work on this fork lives on `develop`. The `linux7-stock-sbs` branch
 tracks [upstream PR #23](https://github.com/c---/applesmc-next/pull/23).
 
 Run `bash tests/check-kernels.sh` with the kernel headers, build tools and
-`modinfo` installed. By default it checks all installed kernel build trees.
+`nm` and `modinfo` installed. By default it checks all installed kernel build trees.
 To select releases, pass their exact names, for example
 `bash tests/check-kernels.sh 6.18.68-2-lts 7.3.9-arch1-1`.
 Each build runs in a temporary directory and checks the module set, DKMS
