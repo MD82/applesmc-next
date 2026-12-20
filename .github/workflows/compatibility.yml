@@ -28,6 +28,7 @@ jobs:
       - name: Verify both kernel builds and DKMS paths
         shell: bash
         run: |
+          sh tests/check-sensors.sh
           for package in linux-headers linux-lts-headers; do
             release=$(pacman -Qlq "$package" | awk -F/ '/\/build\/include\/config\/kernel.release$/ {print $5}')
             test -n "$release"

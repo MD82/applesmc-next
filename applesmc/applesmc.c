@@ -122,6 +122,7 @@ struct applesmc_node_group {
 	void *store;				/* store function */
 	int option;				/* function argument */
 	struct applesmc_dev_attr *nodes;	/* dynamic node array */
+	bool optional_fan_key;
 };
 
 /* AppleSMC entry - cached register information */
@@ -823,6 +824,23 @@ out:
 	return sysfs_emit(sysfsbuf, "(%d,%d)\n", left, right);
 }
 
+/* Check the exact sp78 status words before rounding to 0.25 degrees.
+ * Relative temperature keys can legitimately report negative values.
+ */
+static bool applesmc_temp_unavailable(s16 value)
+{
+	switch ((u16)value) {
+	case 0x8000: /* unreadable */
+	case 0x8100: /* skipped */
+	case 0x8200: /* initialization failed */
+	case 0x8300: /* below minimum */
+	case 0x8400: /* unstable */
+		return true;
+	default:
+		return false;
+	}
+}
+
 /* Displays sensor key as label */
 static ssize_t applesmc_show_sensor_label(struct device *dev,
 			struct device_attribute *devattr, char *sysfsbuf)
@@ -837,9 +855,12 @@ static int applesmc_read_temp(int channel, long *temp)
 	s16 value;
 	int ret = applesmc_read_s16(smcreg.index[channel], &value);
 
-	if (!ret)
-		*temp = 250 * (value >> 6);
-	return ret;
+	if (ret)
+		return ret;
+	if (applesmc_temp_unavailable(value))
+		return -ENODATA;
+	*temp = 250 * (value >> 6);
+	return 0;
 }
 
 static ssize_t applesmc_show_temperature(struct device *dev,
@@ -1144,7 +1165,8 @@ static struct applesmc_node_group fan_group[] = {
 	{ "fan%d_input", applesmc_show_fan_speed, NULL, 0 },
 	{ "fan%d_min", applesmc_show_fan_speed, applesmc_store_fan_speed, 1 },
 	{ "fan%d_max", applesmc_show_fan_speed, NULL, 2 },
-	{ "fan%d_safe", applesmc_show_fan_speed, NULL, 3 },
+	{ "fan%d_safe", applesmc_show_fan_speed, NULL, 3,
+	  .optional_fan_key = true },
 	{ "fan%d_output", applesmc_show_fan_speed, applesmc_store_fan_speed, 4 },
 	{ "fan%d_manual", applesmc_show_fan_manual, applesmc_store_fan_manual },
 	{ }
@@ -1235,7 +1257,7 @@ static int applesmc_register_hwmon(void)
 	for (grp = fan_group; grp->format; grp++) {
 		if (!strcmp(grp->format, "fan%d_input"))
 			continue;
-		for (i = 0; i < smcreg.fan_count; i++)
+		for (i = 0; grp->nodes[i].sda.dev_attr.attr.name; i++)
 			applesmc_extra.attrs[n++] = &grp->nodes[i].sda.dev_attr.attr;
 	}
 
@@ -1285,8 +1307,21 @@ static int applesmc_create_nodes(struct applesmc_node_group *groups, int num)
 			ret = -ENOMEM;
 			goto out;
 		}
+		/* Pack created nodes for teardown, but retain the SMC index. */
+		node = grp->nodes;
 		for (i = 0; i < num; i++) {
-			node = &grp->nodes[i];
+			if (grp->optional_fan_key) {
+				char key[5];
+				bool present;
+
+				scnprintf(key, sizeof(key),
+					  fan_speed_fmt[grp->option], i);
+				ret = applesmc_has_key(key, &present);
+				if (ret)
+					goto out;
+				if (!present)
+					continue;
+			}
 			scnprintf(node->name, sizeof(node->name), grp->format,
 				  i + 1);
 			node->sda.index = (grp->option << 16) | (i & 0xffff);
@@ -1301,6 +1336,7 @@ static int applesmc_create_nodes(struct applesmc_node_group *groups, int num)
 				attr->name = NULL;
 				goto out;
 			}
+			node++;
 		}
 	}
 

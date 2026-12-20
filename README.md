@@ -80,3 +80,20 @@ TAG="$(git ls-remote --tags https://github.com/c---/applesmc-next | grep -oP 'ta
 git clone --depth 1 --branch "$TAG" https://github.com/c---/applesmc-next "/usr/src/applesmc-next-$TAG"
 dkms install "applesmc-next/$TAG"
 ```
+
+### SMC sensor readings
+
+Some SMC temperature keys report relative values. On the tested MacBookAir6,2,
+`TH0F` and `TH0R` vary below zero and are consistent with the relative SSD
+temperatures listed in [VirtualSMC](https://github.com/acidanthera/VirtualSMC/blob/master/Docs/SMCSensorKeys.txt).
+Avoid treating these as absolute temperatures or taking their absolute value.
+
+The driver returns `ENODATA` for the exact sp78 status words `0x8000`,
+`0x8100`, `0x8200`, `0x8300` and `0x8400` described in the
+[SMC key reference](https://gist.github.com/perfaram/98c4aa99b614ec7728711b1d26485fd0).
+The channel labels and indices remain available. On this machine both
+`TH0C` and `TH0c` reported `0x8100` (skipped).
+The optional `fanN_safe` file is exposed only for fans with an SMC safe-speed key.
+
+Run `sh tests/check-sensors.sh` with a C compiler to check conversion,
+per-fan key detection and cleanup without accessing hardware.
