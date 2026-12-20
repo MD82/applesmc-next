@@ -1,0 +1,26 @@
+# Local snapshot prepared by build.sh
+pkgname=applesmc-next-md82-dkms
+pkgver=0.1.7.md82.1
+pkgrel=1
+pkgdesc='Intel MacBook charge thresholds and TLP plugin (MD82 fork)'
+arch=('any')
+url='https://github.com/MD82/applesmc-next'
+license=('GPL-2.0-only' 'GPL-2.0-or-later')
+depends=('dkms')
+optdepends=('tlp>=1.10.2: battery care plugin')
+provides=('APPLESMC-MODULE' "applesmc-next-dkms=$pkgver")
+conflicts=('applesmc-next-dkms' 'applesmc-next-dkms-git' 'APPLESMC-MODULE')
+source=("applesmc-next-md82-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    local name=${pkgname%-dkms}
+    local dest="$pkgdir/usr/src/$name-$pkgver"
+    cd "$name-$pkgver"
+    install -Dm644 Makefile dkms.conf -t "$dest"
+    sed -i -e "s/@_PKGBASE@/$name/g" -e "s/@PKGVER@/$pkgver/g" "$dest/dkms.conf"
+    make -C applesmc srcinstall TARGET="$dest/applesmc"
+    make -C sbs srcinstall TARGET="$dest/sbs"
+    install -Dm755 45-apple "$pkgdir/usr/share/tlp/bat.d/45-apple"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
