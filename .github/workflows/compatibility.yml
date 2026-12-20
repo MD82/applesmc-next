@@ -1,0 +1,64 @@
+name: Kernel and TLP compatibility
+
+on:
+  push:
+    branches: [main, md82/develop]
+  pull_request:
+    branches: [main, md82/develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: Arch Linux and LTS modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:base-devel
+    steps:
+      - name: Install both kernel header sets
+        run: pacman -Syu --needed --noconfirm git kmod linux-headers linux-lts-headers
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify both kernel builds and DKMS paths
+        shell: bash
+        run: |
+          for package in linux-headers linux-lts-headers; do
+            release=$(pacman -Qlq "$package" | awk -F/ '/\/build\/include\/config\/kernel.release$/ {print $5}')
+            test -n "$release"
+            bash tests/check-kernels.sh "$release"
+          done
+
+  tlp:
+    name: TLP ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '1.10.2'
+            commit: 4c62f65f364080d812a418164656b8b22403a273
+          - version: '1.11.0'
+            commit: 0e4129ef76b7645776158316a8e260326022eecc
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: linrunner/TLP
+          ref: ${{ matrix.commit }}
+          path: tlp-source
+          persist-credentials: false
+      - name: Exercise plugin with simulated batteries
+        run: |
+          sh -n 45-apple
+          sh tests/check-apple.sh
+          sh tests/check-thresholds.sh
+          sh tests/check-tlp.sh tlp-source
